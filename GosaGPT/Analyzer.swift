@@ -104,6 +104,76 @@ enum RequestAnalyzer {
 
 /// Verifier против галлюцинаций: выдуманные ссылки, числа/даты без опоры.
 enum Verifier {
+    static func hasEmoji(_ s: String) -> Bool {
+        s.unicodeScalars.contains { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x2500) }
+    }
+
+    /// Нарушения жёсткого формата гайда. Непустой список = ответ отклоняется,
+    /// модель перегенерирует с указанием нарушений.
+    static func styleViolations(answer: String, emoji: Bool, mode: Mode, userText: String) -> [String] {
+        let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return ["пустой ответ"] }
+        var v: [String] = []
+        if text.hasPrefix("Конечно") || text.hasPrefix("Отличный вопрос") {
+            v.append("запрещённое вступление «Конечно!/Отличный вопрос!»")
+        }
+        let lowUser = userText.lowercased()
+        let codeOnly = text.hasPrefix("```") && text.hasSuffix("```")
+        let onlyResult = lowUser.contains("только перевод") || lowUser.contains("только результат") || lowUser.contains("без эмодзи")
+        let heavy = ["умер", "смерт", "болезн", "диагноз", "похорон"].contains { lowUser.contains($0) }
+        if emoji && !codeOnly && !onlyResult && !heavy && !hasEmoji(text) {
+            v.append("нет эмодзи — по гайду обязательны 1–2 в коротком, 2–5 в обычном ответе")
+        }
+        if text.count > 900 && emoji && !heavy {
+            let count = text.unicodeScalars.filter { $0.properties.isEmojiPresentation }.count
+            if count < 2 { v.append("длинный ответ почти без эмодзи — нужно по одному на раздел") }
+        }
+        return v
+    }
+
+    /// Пост-обработка стиля — последний рубеж, если перегенерация тоже нарушила.
+    /// Возвращает исправленный текст и заметки для паспорта.
+    static func enforceStyle(answer: String, emoji: Bool, mode: Mode, userText: String) -> (String, [String]) {
+        var text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        var notes: [String] = []
+        // Запрещённые вступления из гайда
+        for bad in ["Конечно! ", "Конечно, ", "Отличный вопрос! ", "Отличный вопрос. "] where text.hasPrefix(bad) {
+            text = String(text.dropFirst(bad.count))
+            if let f = text.first { text = f.uppercased() + text.dropFirst() }
+            notes.append("убрано вступление «\(bad.trimmingCharacters(in: .whitespaces))»")
+            break
+        }
+        guard emoji else { return (text, notes) }
+        let lowUser = userText.lowercased()
+        // Чистый код / перевод «только результат» / тяжёлая тема — без навязанных эмодзи
+        let codeOnly = text.hasPrefix("```") && text.hasSuffix("```")
+        let onlyResult = lowUser.contains("только перевод") || lowUser.contains("только результат") || lowUser.contains("без эмодзи")
+        let heavy = ["умер", "смерт", "болезн", "диагноз", "похорон"].contains { lowUser.contains($0) }
+        guard !codeOnly, !onlyResult, !heavy, !text.isEmpty else { return (text, notes) }
+        if !hasEmoji(text) {
+            let low = text.lowercased()
+            let mark: String
+            if low.contains("ошибк") || low.contains("внимание") || low.contains("осторожно") { mark = "⚠️" }
+            else if mode == .coding || low.contains("код") { mark = "💻" }
+            else if mode.needsWeb { mark = "🌐" }
+            else if low.contains("готово") || low.contains("сделано") { mark = "✅" }
+            else if text.count < 120 { mark = "💡" }
+            else { mark = "🎯" }
+            text = mark + " " + text
+            notes.append("модель пропустила эмодзи — verifier добавил \(mark)")
+        }
+        // Длинный ответ: минимум второй смысловой маркер в конце разделов не навязываем,
+        // но если эмодзи ровно один и ответ большой — добавляем итог-маркер.
+        if text.count > 900 {
+            let count = text.unicodeScalars.filter { $0.properties.isEmojiPresentation }.count
+            if count < 2 {
+                text += "\n\n✨ Итог выше — главное в начале ответа."
+                notes.append("длинный ответ: добавлен итог-маркер")
+            }
+        }
+        return (text, notes)
+    }
+
     static func check(answer: String, sources: [SourceRef], userText: String, attach: String) -> [String] {
         var warnings: [String] = []
         // Ссылки в ответе должны быть среди источников поиска

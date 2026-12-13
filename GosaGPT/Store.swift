@@ -362,6 +362,8 @@ final class Store: ObservableObject {
         let engine = pickEngine(mode: mode, text: text)
         let chosenLocal = routedLocalModel(mode: mode, text: text)
         let system = BehaviorGuide.systemPrompt(mode: mode, emoji: emojiEnabled, detail: detailRaw)
+        // Маленькая локальная модель: короткий жёсткий гайд с примерами вместо длинного
+        let systemLocal = BehaviorGuide.smallModelPrompt(mode: mode, emoji: emojiEnabled, detail: detailRaw)
         var userPrompt = text
         if !attach.isEmpty { userPrompt = "Вложение (OCR/текст документа):\n\(String(attach.prefix(10000)))\n\nЗапрос: \(text)" }
         if !sources.isEmpty {
@@ -417,7 +419,7 @@ final class Store: ObservableObject {
             modelName = chosenLocal.name; location = "local-llm"
             do {
                 let r = try await LlamaEngine.shared.generate(
-                    modelURL: LocalCatalog.fileURL(chosenLocal), system: system,
+                    modelURL: LocalCatalog.fileURL(chosenLocal), system: systemLocal,
                     history: history, user: userPrompt,
                     temperature: analysis.temperature, maxTokens: min(maxTokens, analysis.tokenBudget), context: chosenLocal.context
                 ) { partial in
@@ -452,7 +454,7 @@ final class Store: ObservableObject {
             } else if let big = downloaded.max(by: { $0.ramMB < $1.ramMB }), big.id != chosenLocal.id {
                 presence = .loadingModel; presenceDetail = "Каскад: слабая модель → \(big.name)"
                 if let r = try? await LlamaEngine.shared.generate(modelURL: LocalCatalog.fileURL(big),
-                    system: system, history: history, user: userPrompt,
+                    system: systemLocal, history: history, user: userPrompt,
                     temperature: analysis.temperature, maxTokens: min(maxTokens, analysis.tokenBudget),
                     context: big.context, onPartial: { partial in
                         Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) }
@@ -474,7 +476,7 @@ final class Store: ObservableObject {
                 }
             } else if let big = downloaded.max(by: { $0.ramMB < $1.ramMB }) {
                 if let r = try? await LlamaEngine.shared.generate(modelURL: LocalCatalog.fileURL(big),
-                    system: system, history: [], user: critiquePrompt, temperature: 0.2,
+                    system: systemLocal, history: [], user: critiquePrompt, temperature: 0.2,
                     maxTokens: min(maxTokens, analysis.tokenBudget), context: big.context,
                     onPartial: { partial in Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) } }),
                    r.text.count > 100 {
@@ -484,6 +486,23 @@ final class Store: ObservableObject {
         }
         setStep(3, errorText.isEmpty ? "завершён" : "ошибка", modelName)
 
+        // Verifier отклоняет ответ, нарушивший гайд: модель перегенерирует под правила
+        let violations = Verifier.styleViolations(answer: answer, emoji: emojiEnabled, mode: mode, userText: text)
+        if !violations.isEmpty, location == "local-llm" {
+            presence = .verifying
+            presenceDetail = "Verifier отклонил ответ: " + violations.joined(separator: "; ") + " — перегенерация"
+            let fixPrompt = userPrompt + "\n\nТвой предыдущий ответ отклонён verifier-ом за нарушение правил гайда: "
+                + violations.joined(separator: "; ")
+                + ". Перепиши ответ полностью по правилам: первая строка — эмодзи по смыслу + главное, эмодзи умеренно по разделам, без «Конечно!», главное в начале, факты не выдумывай."
+            if let r = try? await LlamaEngine.shared.generate(modelURL: LocalCatalog.fileURL(chosenLocal),
+                system: systemLocal, history: history, user: fixPrompt, temperature: 0.3,
+                maxTokens: min(maxTokens, analysis.tokenBudget), context: chosenLocal.context,
+                onPartial: { partial in Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) } }),
+               !r.text.isEmpty {
+                answer = r.text; tokPerSec = r.tokensPerSec
+                tools.append("verifier: отклонён (" + violations.joined(separator: "; ") + ") → перегенерация")
+            }
+        }
         // Verifier
         presence = .verifying; setStep(4, "выполняется")
         var verified = "ответ не пустой"
@@ -496,6 +515,10 @@ final class Store: ObservableObject {
         if mode.needsWeb && sources.isEmpty {
             unknown = "веб-поиск не дал источников — актуальность не подтверждена"
         }
+        // Пост-обработка стиля: если модель пропустила эмодзи/формат гайда — доводит verifier
+        let styled = Verifier.enforceStyle(answer: answer, emoji: emojiEnabled, mode: mode, userText: text)
+        answer = styled.0
+        if !styled.1.isEmpty { verified += "; стиль: " + styled.1.joined(separator: "; ") }
         let vWarnings = Verifier.check(answer: answer, sources: sources, userText: text, attach: attach)
         if !vWarnings.isEmpty {
             verified += "; verifier: " + vWarnings.joined(separator: "; ")
