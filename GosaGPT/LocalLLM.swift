@@ -39,11 +39,27 @@ enum LocalCatalog {
               url: "https://huggingface.co/bartowski/Qwen_Qwen3-14B-GGUF/resolve/main/Qwen_Qwen3-14B-IQ2_M.gguf",
               sizeMB: 5320, ramMB: 6100, note: "Самая большая, что физически влезает в 8 ГБ, но квант IQ2 сильно режет качество — 8B Q4 обычно умнее. Контекст короткий.", context: 1024, risk: "🚨 Экстремальный риск вылета: RAM впритык к лимиту iOS, нагрев, медленно. Эксперимент, не повседневная модель."),
     ]
-    static func dir() -> URL {
-        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Models", isDirectory: true)
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+    /// Папка моделей: создаётся явно, ошибка не глотается молча в вызывающем коде загрузки.
+    static func ensureDir() throws -> URL {
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let d = base.appendingPathComponent("Models", isDirectory: true)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        var vals = URLResourceValues(); vals.isExcludedFromBackup = true
+        var dd = d; try? dd.setResourceValues(vals)
         return d
+    }
+    static func dir() -> URL { (try? ensureDir()) ?? FileManager.default.temporaryDirectory.appendingPathComponent("Models", isDirectory: true) }
+    /// Свободное место: максимум из volume-значений (в LiveContainer systemFreeSize врёт/занижает).
+    static func freeBytes() -> Int64 {
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory())
+        var vals: [Int64] = []
+        if let v = try? base.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey, .volumeTotalCapacityKey]) {
+            if let x = v.volumeAvailableCapacityForImportantUsage { vals.append(x) }
+            if let x = v.volumeAvailableCapacity { vals.append(x) }
+        }
+        if let x = (try? FileManager.default.attributesOfFileSystem(forPath: base.path))?[.systemFreeSize] as? Int64 { vals.append(x) }
+        return vals.max() ?? 0
     }
     static func fileURL(_ m: LocalModelInfo) -> URL { dir().appendingPathComponent(m.fileName) }
     static func isDownloaded(_ m: LocalModelInfo) -> Bool {
@@ -66,18 +82,21 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
     @Published var status: String = ""
     private var task: URLSessionDownloadTask?
     private var target: LocalModelInfo?
+    nonisolated(unsafe) private var pendingTarget: LocalModelInfo?
     private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
 
     func download(_ m: LocalModelInfo) {
         guard downloadingID == nil, let url = URL(string: m.url) else { return }
-        // Проверка свободного места до загрузки
-        let free = (try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()))?[.systemFreeSize] as? Int64 ?? 0
-        if free > 0 && free < Int64(m.sizeMB + 300) * 1_000_000 {
-            status = "⚠️ Мало места: свободно \(free / 1_000_000) МБ, нужно ~\(m.sizeMB) МБ."
-            return
+        // Папку создаём ДО загрузки; место только предупреждаем, не блокируем:
+        // в LiveContainer проверка свободного места занижала цифру и мешала скачиванию.
+        do { _ = try LocalCatalog.ensureDir() } catch {
+            status = "⚠️ Не удалось создать папку Models: \(error.localizedDescription)"; return
         }
+        let free = LocalCatalog.freeBytes()
+        let warn = free > 0 && free < Int64(m.sizeMB) * 1_000_000
+        pendingTarget = m
         target = m; downloadingID = m.id; progress = 0
-        status = "Скачиваю \(m.name) (\(m.sizeText))…"
+        status = warn ? "Скачиваю \(m.name)… (место по проверке впритык, пробую всё равно)" : "Скачиваю \(m.name) (\(m.sizeText))…"
         task = session.downloadTask(with: url)
         task?.resume()
     }
@@ -99,18 +118,31 @@ final class ModelDownloader: NSObject, ObservableObject, URLSessionDownloadDeleg
     }
     nonisolated func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask,
                                 didFinishDownloadingTo location: URL) {
-        let tmp = location
-        Task { @MainActor in
-            guard let m = self.target else { return }
-            let dest = LocalCatalog.fileURL(m)
-            try? FileManager.default.removeItem(at: dest)
-            do {
-                try FileManager.default.moveItem(at: tmp, to: dest)
-                self.status = "✅ \(m.name) загружена (\(LocalCatalog.downloadedSizeMB(m)) МБ). Выбери её активной ниже."
-            } catch {
-                self.status = "⚠️ Не удалось сохранить модель: \(error.localizedDescription)"
+        // ВАЖНО: временный файл живёт только до возврата из этого метода.
+        // Перемещаем СИНХРОННО здесь, а не в Task — раньше tmp уже удалялся системой.
+        guard let m = pendingTarget else { return }
+        var result: String
+        do {
+            let dir = try LocalCatalog.ensureDir()
+            let dest = dir.appendingPathComponent(m.fileName)
+            let staging = dir.appendingPathComponent(m.fileName + ".part")
+            try? FileManager.default.removeItem(at: staging)
+            do { try FileManager.default.moveItem(at: location, to: staging) }
+            catch { try FileManager.default.copyItem(at: location, to: staging) }
+            let size = (try? FileManager.default.attributesOfItem(atPath: staging.path))?[.size] as? Int64 ?? 0
+            guard size > Int64(m.sizeMB) * 1_000_000 / 2 else {
+                try? FileManager.default.removeItem(at: staging)
+                throw NSError(domain: "GosaGPT", code: 1, userInfo: [NSLocalizedDescriptionKey: "скачалось только \(size / 1_000_000) МБ из ~\(m.sizeMB) МБ, попробуй ещё раз"])
             }
-            self.downloadingID = nil; self.progress = 0; self.task = nil
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.moveItem(at: staging, to: dest)
+            result = "✅ \(m.name) загружена (\(LocalCatalog.downloadedSizeMB(m)) МБ). Выбери её активной ниже."
+        } catch {
+            result = "⚠️ Не удалось сохранить модель: \(error.localizedDescription)"
+        }
+        Task { @MainActor in
+            self.status = result
+            self.downloadingID = nil; self.progress = 0; self.task = nil; self.pendingTarget = nil
         }
     }
     nonisolated func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

@@ -795,10 +795,7 @@ final class Store: ObservableObject {
         conversations = [Conversation()]; memory = []
         currentID = conversations.first?.id; draft = ""; save()
     }
-    var freeStorageMB: Int {
-        let free = (try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()))?[.systemFreeSize] as? Int64 ?? 0
-        return Int(free / 1_000_000)
-    }
+    var freeStorageMB: Int { Int(LocalCatalog.freeBytes() / 1_000_000) }
 }
 
 
