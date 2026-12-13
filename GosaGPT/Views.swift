@@ -155,7 +155,7 @@ struct ChatView: View {
                             Text("Понять → спланировать → выбрать модель → выполнить → проверить → объяснить.")
                                 .foregroundStyle(.secondary)
                             Text(store.apiKey.isEmpty
-                                 ? "Сейчас локальный помощник (не LLM). Добавь ключ API в Настройках для облачной модели."
+                                 ? (OnDeviceAI.isAvailable ? "Работает Apple Foundation Models на устройстве. Ключ API — для облачной модели." : "Модель Apple недоступна, локальный помощник (не LLM). Добавь ключ API в Настройках.")
                                  : "Облачная модель подключена: \(store.model).")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -207,7 +207,7 @@ struct MessageBubble: View {
                 }
                 Text(message.text).textSelection(.enabled)
                 if message.role == "assistant" {
-                    Text((message.location == "cloud" ? "☁️ облако" : "📱 локально")
+                    Text((message.location == "cloud" ? "☁️ облако" : message.location == "on-device" ? "🧠 Apple на устройстве" : "📱 локально")
                          + (message.mode.map { " · \($0)" } ?? ""))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
@@ -316,7 +316,9 @@ struct SettingsView: View {
                 }
                 Section("Статус") {
                     LabeledContent("Состояние", value: store.presence.title)
-                    LabeledContent("Обработка", value: store.apiKey.isEmpty ? "локально" : "облако + локально")
+                    LabeledContent("Обработка", value: store.apiKey.isEmpty ? "на устройстве / локально" : "облако + устройство")
+                    Text(OnDeviceAI.statusText).font(.caption).foregroundStyle(.secondary)
+                    Text("Ядра: Apple Foundation Models (iOS 26+, если доступна), Vision OCR, Speech, облачная OpenAI-совместимая модель по ключу. Загрузка сторонней локальной LLM — опционально позже: честно покажем размер и память до загрузки, эвристику за LLM не выдаём.").font(.caption).foregroundStyle(.secondary)
                     LabeledContent("Чатов", value: "\(store.conversations.count)")
                     LabeledContent("Фактов памяти", value: "\(store.memory.count)")
                     if let t = store.lastTask {

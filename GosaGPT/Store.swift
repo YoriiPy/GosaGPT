@@ -5,6 +5,46 @@ import PDFKit
 import AVFoundation
 import Speech
 import UIKit
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+/// Реальное ИИ-ядро Apple на устройстве (iOS 26+, Apple Intelligence).
+/// Не эвристика: системная языковая модель, если доступна на этом iPhone.
+enum OnDeviceAI {
+    static var statusText: String {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            switch SystemLanguageModel.default.availability {
+            case .available: return "Apple Foundation Models: доступна на устройстве"
+            case .unavailable(let reason): return "Apple Foundation Models: недоступна (\(reason))"
+            }
+        }
+        return "Apple Foundation Models: нужна iOS 26+"
+        #else
+        return "Apple Foundation Models: нет в этом SDK"
+        #endif
+    }
+    static var isAvailable: Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            if case .available = SystemLanguageModel.default.availability { return true }
+        }
+        #endif
+        return false
+    }
+    static func reply(prompt: String, instructions: String) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            let session = LanguageModelSession(instructions: instructions)
+            let response = try await session.respond(to: prompt)
+            return response.content
+        }
+        #endif
+        throw NSError(domain: "GosaGPT", code: -1,
+                      userInfo: [NSLocalizedDescriptionKey: statusText])
+    }
+}
 
 enum Keychain {
     static func save(_ value: String, key: String) {
@@ -159,7 +199,21 @@ final class Store: ObservableObject {
         var answer = ""
         var location = "local"
         var errorText = ""
-        if useCloud {
+        if !useCloud && OnDeviceAI.isAvailable {
+            // Реальная модель Apple на устройстве — приоритет офлайн/без ключа
+            presence = .localProcessing
+            presenceDetail = "Apple Foundation Models на устройстве"
+            do {
+                let prompt = attach.isEmpty ? text
+                    : "Вложение:\n\(String(attach.prefix(8000)))\n\nЗапрос: \(text)"
+                answer = try await OnDeviceAI.reply(prompt: prompt, instructions: mode.systemPrompt)
+                location = "on-device"
+            } catch {
+                if Task.isCancelled { return }
+                errorText = error.localizedDescription
+                answer = LocalAssistant.reply(text: text, attach: attach, mode: mode)
+            }
+        } else if useCloud {
             presence = .callingModel
             presenceDetail = "\(model) · облако · данные уйдут провайдеру"
             do {
@@ -175,12 +229,12 @@ final class Store: ObservableObject {
         } else {
             presence = mode == .offline ? .offline : .localProcessing
             presenceDetail = apiKey.isEmpty && mode != .offline
-                ? "Ключ API не задан — локальный помощник (не LLM). Ключ: Настройки."
+                ? "Ключ API не задан и модель Apple недоступна — локальный помощник (не LLM)."
                 : "Локальный помощник, не LLM"
             answer = LocalAssistant.reply(text: text, attach: attach, mode: mode)
         }
         if Task.isCancelled { return }
-        setStep(2, errorText.isEmpty ? "завершён" : "ошибка", location == "cloud" ? model : "локально")
+        setStep(2, errorText.isEmpty ? "завершён" : "ошибка", location == "cloud" ? model : location == "on-device" ? "Apple Foundation Models" : "локально")
         setStep(3, "выполняется")
         // Проверка: пустой ответ не выдаём за готовый
         if answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -193,11 +247,11 @@ final class Store: ObservableObject {
             conversations[idx].updatedAt = Date()
         }
         lastTask = AssistantTaskInfo(conversationID: convID, userRequest: text, selectedMode: mode.rawValue,
-            selectedModel: location == "cloud" ? model : "local-assistant", executionLocation: location,
+            selectedModel: location == "cloud" ? model : location == "on-device" ? "Apple Foundation Models" : "local-assistant", executionLocation: location,
             currentState: presence.rawValue, steps: steps, result: String(answer.prefix(200)), error: errorText)
         busy = false
         if presence != .error && presence != .partial { presence = .done }
-        presenceDetail = location == "cloud" ? "Ответ модели \(model)" : "Локальный ответ"
+        presenceDetail = location == "cloud" ? "Ответ модели \(model)" : location == "on-device" ? "Ответ Apple Foundation Models на устройстве" : "Локальный ответ"
         save()
         if speakAnswers || mode == .voice { speak(answer) }
     }
