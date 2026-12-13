@@ -475,6 +475,8 @@ struct ModelsView: View {
                             LabeledContent("Размер", value: m.sizeText)
                             LabeledContent("RAM примерно", value: "\(m.ramMB) МБ")
                             Text(m.note).font(.caption).foregroundStyle(.secondary)
+                            if !m.risk.isEmpty { Text(m.risk).font(.caption.bold()).foregroundStyle(.orange) }
+                            LabeledContent("Контекст", value: "\(m.context) токенов")
                             if LocalCatalog.isDownloaded(m) {
                                 HStack {
                                     Label("Загружена (\(LocalCatalog.downloadedSizeMB(m)) МБ)", systemImage: "checkmark.circle.fill")
@@ -568,7 +570,11 @@ struct SettingsView: View {
                             Text("Apple на устройстве").tag("apple")
                             Text("Только помощник").tag("helper")
                         }
-                        Text("Авто: облако с ключом → локальная GGUF → Apple → помощник. OFFLINE-режим в сеть не ходит никогда.")
+                        Picker("Авто-роутер", selection: $store.routerRaw) {
+                            Text("Баланс").tag("balance"); Text("Скорость").tag("speed")
+                            Text("Качество").tag("quality"); Text("Приватность").tag("privacy")
+                        }
+                        Text("Роутер: простая задача → малая скачанная модель, сложная → большая или облако, приватность → только локально. Причина выбора видна в статусе и паспорте. OFFLINE в сеть не ходит никогда.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Section("Облачная модель (OpenAI-совместимый API)") {
@@ -610,6 +616,7 @@ struct SettingsView: View {
                         LabeledContent("Состояние", value: store.presence.title)
                         LabeledContent("Сеть", value: store.online ? "онлайн" : "офлайн")
                         LabeledContent("Локальная модель", value: store.localReady ? store.localModel.name : "не загружена")
+                        if !store.routerReason.isEmpty { Text(store.routerReason).font(.caption).foregroundStyle(.secondary) }
                         Text(OnDeviceAI.statusText).font(.caption).foregroundStyle(.secondary)
                         LabeledContent("Чатов", value: "\(store.conversations.count)")
                         LabeledContent("Фактов памяти", value: "\(store.memory.count)")

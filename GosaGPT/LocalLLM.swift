@@ -13,6 +13,8 @@ struct LocalModelInfo: Identifiable {
     let sizeMB: Int
     let ramMB: Int
     let note: String
+    var context: Int = 4096
+    var risk: String = ""
     var sizeText: String { sizeMB >= 1024 ? String(format: "%.1f ГБ", Double(sizeMB) / 1024) : "\(sizeMB) МБ" }
 }
 
@@ -26,7 +28,16 @@ enum LocalCatalog {
               sizeMB: 1120, ramMB: 1500, note: "Баланс для iPhone 16: русский заметно лучше 0.5B."),
         .init(id: "qwen3", name: "Qwen2.5 3B Instruct Q4_K_M", fileName: "qwen2.5-3b-instruct-q4_k_m.gguf",
               url: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
-              sizeMB: 2100, ramMB: 2600, note: "Сильнее всех локально, но нагрев и батарея; контекст короче."),
+              sizeMB: 2100, ramMB: 2600, note: "Сильная локальная, нагрев умеренный."),
+        .init(id: "qwen3-4b", name: "Qwen3 4B Q4_K_M ★ по умолчанию", fileName: "Qwen3-4B-Q4_K_M.gguf",
+              url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+              sizeMB: 2497, ramMB: 3000, note: "Модель по умолчанию: около 3 ГБ RAM, лучший баланс качества/скорости на iPhone 16 (8 ГБ).", context: 4096),
+        .init(id: "qwen3-8b", name: "Qwen3 8B Q4_K_M — гигант", fileName: "Qwen3-8B-Q4_K_M.gguf",
+              url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf",
+              sizeMB: 5028, ramMB: 5600, note: "Максимально большая разумная для 8 ГБ RAM. Медленнее, сильный нагрев, закрой другие приложения.", context: 2048, risk: "⚠️ Риск вылета (jetsam) средний-высокий: iOS может убить приложение при нехватке памяти."),
+        .init(id: "qwen3-14b-iq2", name: "Qwen3 14B IQ2_M — экстремум", fileName: "Qwen_Qwen3-14B-IQ2_M.gguf",
+              url: "https://huggingface.co/bartowski/Qwen_Qwen3-14B-GGUF/resolve/main/Qwen_Qwen3-14B-IQ2_M.gguf",
+              sizeMB: 5320, ramMB: 6100, note: "Самая большая, что физически влезает в 8 ГБ, но квант IQ2 сильно режет качество — 8B Q4 обычно умнее. Контекст короткий.", context: 1024, risk: "🚨 Экстремальный риск вылета: RAM впритык к лимиту iOS, нагрев, медленно. Эксперимент, не повседневная модель."),
     ]
     static func dir() -> URL {
         let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -148,7 +159,7 @@ final class LlamaEngine: @unchecked Sendable {
 
     /// Стриминг: onPartial получает полный текст по мере генерации.
     func generate(modelURL: URL, system: String, history: [(String, String)], user: String,
-                  temperature: Double, maxTokens: Int,
+                  temperature: Double, maxTokens: Int, context: Int = 4096,
                   onPartial: @escaping @Sendable (String) -> Void) async throws -> LocalGenResult {
         #if canImport(llama)
         return try await withCheckedThrowingContinuation { cont in
@@ -156,7 +167,7 @@ final class LlamaEngine: @unchecked Sendable {
                 do {
                     let r = try self.run(modelURL: modelURL, system: system, history: history,
                                          user: user, temperature: temperature,
-                                         maxTokens: maxTokens, onPartial: onPartial)
+                                         maxTokens: maxTokens, context: context, onPartial: onPartial)
                     cont.resume(returning: r)
                 } catch { cont.resume(throwing: error) }
             }
@@ -168,8 +179,8 @@ final class LlamaEngine: @unchecked Sendable {
     }
 
     #if canImport(llama)
-    private func ensureLoaded(_ url: URL) throws {
-        if loadedPath == url.path, model != nil, ctx != nil { return }
+    private func ensureLoaded(_ url: URL, context: Int = 4096) throws {
+        if loadedPath == url.path + "#\(context)", model != nil, ctx != nil { return }
         if let ctx { llama_free(ctx); self.ctx = nil }
         if let model { llama_model_free(model); self.model = nil }
         llama_backend_init()
@@ -180,7 +191,7 @@ final class LlamaEngine: @unchecked Sendable {
                           userInfo: [NSLocalizedDescriptionKey: "Не удалось загрузить GGUF (файл битый или мало памяти)"])
         }
         var cp = llama_context_default_params()
-        cp.n_ctx = 4096
+        cp.n_ctx = UInt32(context)
         cp.n_batch = 512
         cp.n_threads = Int32(max(2, ProcessInfo.processInfo.activeProcessorCount - 2))
         cp.n_threads_batch = cp.n_threads
@@ -189,14 +200,14 @@ final class LlamaEngine: @unchecked Sendable {
             throw NSError(domain: "GosaGPT", code: -4,
                           userInfo: [NSLocalizedDescriptionKey: "Не удалось создать контекст llama.cpp"])
         }
-        model = m; ctx = c; loadedPath = url.path
+        model = m; ctx = c; loadedPath = url.path + "#\(context)"
     }
 
     private func run(modelURL: URL, system: String, history: [(String, String)], user: String,
-                     temperature: Double, maxTokens: Int,
+                     temperature: Double, maxTokens: Int, context: Int = 4096,
                      onPartial: @escaping @Sendable (String) -> Void) throws -> LocalGenResult {
         lock.lock(); cancelFlag = false; lock.unlock()
-        try ensureLoaded(modelURL)
+        try ensureLoaded(modelURL, context: context)
         guard let model, let ctx else { throw NSError(domain: "GosaGPT", code: -5) }
         let vocab = llama_model_get_vocab(model)
         if let mem = llama_get_memory(ctx) { llama_memory_clear(mem, true) }
@@ -220,8 +231,8 @@ final class LlamaEngine: @unchecked Sendable {
             userInfo: [NSLocalizedDescriptionKey: "Токенизация не удалась"]) }
         tokens = Array(tokens.prefix(Int(n)))
         // Оставляем место под ответ в контексте 4096
-        if tokens.count > 4096 - maxTokens - 16 {
-            tokens = Array(tokens.suffix(4096 - maxTokens - 16))
+        if tokens.count > context - maxTokens - 16 {
+            tokens = Array(tokens.suffix(max(256, context - maxTokens - 16)))
         }
         // Prompt по чанкам
         var offset = 0

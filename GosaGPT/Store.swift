@@ -142,6 +142,9 @@ final class Store: ObservableObject {
     @Published var emojiEnabled: Bool { didSet { UserDefaults.standard.set(emojiEnabled, forKey: "emoji") } }
     @Published var detailRaw: String { didSet { UserDefaults.standard.set(detailRaw, forKey: "detail") } }
     @Published var presenceDetailLevel: String { didSet { UserDefaults.standard.set(presenceDetailLevel, forKey: "presenceLevel") } }
+    /// balance / speed / quality / privacy — авто-роутер моделей
+    @Published var routerRaw: String { didSet { UserDefaults.standard.set(routerRaw, forKey: "router") } }
+    @Published var routerReason: String = ""
 
     private var workTask: Task<Void, Never>?
     private var queue: [(String, String, String, Mode, UUID)] = []
@@ -157,12 +160,13 @@ final class Store: ObservableObject {
         memoryEnabled = d.object(forKey: "memoryEnabled") as? Bool ?? true
         speakAnswers = d.bool(forKey: "speak")
         engineRaw = d.string(forKey: "engine") ?? "auto"
-        localModelID = d.string(forKey: "localModelID") ?? "qwen15"
+        localModelID = d.string(forKey: "localModelID") ?? "qwen3-4b"
         temperature = d.object(forKey: "temperature") as? Double ?? 0.7
         maxTokens = d.object(forKey: "maxTokens") as? Int ?? 768
         emojiEnabled = d.object(forKey: "emoji") as? Bool ?? true
         detailRaw = d.string(forKey: "detail") ?? "normal"
         presenceDetailLevel = d.string(forKey: "presenceLevel") ?? "standard"
+        routerRaw = d.string(forKey: "router") ?? "balance"
         load()
         if conversations.isEmpty { conversations = [Conversation()] }
         currentID = conversations.first?.id
@@ -176,7 +180,7 @@ final class Store: ObservableObject {
     var current: Conversation? { conversations.first { $0.id == currentID } }
     var currentIndex: Int? { conversations.firstIndex { $0.id == currentID } }
     var localModel: LocalModelInfo { LocalCatalog.models.first { $0.id == localModelID } ?? LocalCatalog.models[1] }
-    var localReady: Bool { LocalCatalog.isDownloaded(localModel) && LlamaEngine.shared.isLinked }
+    var localReady: Bool { LocalCatalog.models.contains { LocalCatalog.isDownloaded($0) } && LlamaEngine.shared.isLinked }
 
     private func fileURL(_ name: String) -> URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
@@ -346,7 +350,8 @@ final class Store: ObservableObject {
 
         // Выбор движка: честно, с причиной
         presence = .choosingModel; setStep(3, "выполняется")
-        let engine = pickEngine(mode: mode)
+        let engine = pickEngine(mode: mode, text: text)
+        let chosenLocal = routedLocalModel(mode: mode, text: text)
         let system = BehaviorGuide.systemPrompt(mode: mode, emoji: emojiEnabled, detail: detailRaw)
         var userPrompt = text
         if !attach.isEmpty { userPrompt = "Вложение (OCR/текст документа):\n\(String(attach.prefix(10000)))\n\nЗапрос: \(text)" }
@@ -395,13 +400,13 @@ final class Store: ObservableObject {
             }
         case "local":
             presence = .loadingModel
-            presenceDetail = "\(localModel.name) · llama.cpp Metal · офлайн"
-            modelName = localModel.name; location = "local-llm"
+            presenceDetail = "\(chosenLocal.name) · llama.cpp Metal · офлайн · \(routerReason)"
+            modelName = chosenLocal.name; location = "local-llm"
             do {
                 let r = try await LlamaEngine.shared.generate(
-                    modelURL: LocalCatalog.fileURL(localModel), system: system,
+                    modelURL: LocalCatalog.fileURL(chosenLocal), system: system,
                     history: history, user: userPrompt,
-                    temperature: mode == .fast ? 0.2 : temperature, maxTokens: maxTokens
+                    temperature: mode == .fast ? 0.2 : temperature, maxTokens: maxTokens, context: chosenLocal.context
                 ) { partial in
                     Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) }
                 }
@@ -439,7 +444,7 @@ final class Store: ObservableObject {
 
         let passport = AnswerPassport(model: modelName, location: location, mode: mode.rawValue,
             elapsedSec: Date().timeIntervalSince(started), tokensPerSec: tokPerSec,
-            sources: sources, tools: tools, verified: verified, unknown: unknown)
+            sources: sources, tools: tools + (routerReason.isEmpty ? [] : [routerReason]), verified: verified, unknown: unknown)
         if let i = conversations.firstIndex(where: { $0.id == convID }),
            let j = conversations[i].messages.firstIndex(where: { $0.id == placeholderID }) {
             conversations[i].messages[j].text = answer
@@ -456,7 +461,7 @@ final class Store: ObservableObject {
         if presence != .partial { presence = errorText.isEmpty ? .done : .partial }
         presenceDetail = location == "cloud" ? "Ответ модели \(model)"
             : location == "on-device" ? "Ответ Apple на устройстве"
-            : location == "local-llm" ? "Ответ \(localModel.name) офлайн" + (tokPerSec > 0 ? String(format: " · %.1f ток/с", tokPerSec) : "")
+            : location == "local-llm" ? "Ответ \(modelName) офлайн" + (tokPerSec > 0 ? String(format: " · %.1f ток/с", tokPerSec) : "")
             : "Локальный ответ"
         save()
         if speakAnswers || mode == .voice { speak(answer) }
@@ -476,10 +481,48 @@ final class Store: ObservableObject {
         busy = false; presence = .cancelled; save()
     }
 
-    private func pickEngine(mode: Mode) -> String {
-        if mode == .offline {
-            if localReady { return "local" }
-            if OnDeviceAI.isAvailable { return "apple" }
+    /// Сложность задачи для роутера: длина, режим, ключевые слова.
+    func complexity(mode: Mode, text: String) -> Int {
+        var score = text.count / 300
+        if [.think, .investigation, .deepResearch, .coding, .factCheck, .compare].contains(mode) { score += 3 }
+        let low = text.lowercased()
+        for kw in ["проанализируй", "сравни", "докажи", "архитектур", "исследуй", "подробно", "код", "ошибк", "почему"] where low.contains(kw) { score += 1 }
+        if mode == .fast { score -= 3 }
+        return score
+    }
+    /// Простая задача — малая скачанная модель, сложная — большая/облако.
+    func routedLocalModel(mode: Mode, text: String) -> LocalModelInfo {
+        let downloaded = LocalCatalog.models.filter { LocalCatalog.isDownloaded($0) }
+        guard !downloaded.isEmpty else { return localModel }
+        let score = complexity(mode: mode, text: text)
+        switch routerRaw {
+        case "speed":
+            let m = downloaded.min { $0.ramMB < $1.ramMB } ?? localModel
+            routerReason = "роутер: скорость → самая лёгкая скачанная"
+            return m
+        case "quality":
+            let m = downloaded.max { $0.ramMB < $1.ramMB } ?? localModel
+            routerReason = "роутер: качество → самая большая скачанная"
+            return m
+        default:
+            if score <= 1, let small = downloaded.filter({ $0.ramMB <= 1600 }).max(by: { $0.ramMB < $1.ramMB }) {
+                routerReason = "роутер: задача простая (сложность \(score)) → малая модель"
+                return small
+            }
+            if score >= 4, let big = downloaded.max(by: { $0.ramMB < $1.ramMB }), big.ramMB > localModel.ramMB {
+                routerReason = "роутер: задача сложная (сложность \(score)) → большая модель"
+                return big
+            }
+            routerReason = "роутер: сложность \(score) → модель по умолчанию"
+            return downloaded.contains { $0.id == localModel.id } ? localModel : (downloaded.max { $0.ramMB < $1.ramMB } ?? localModel)
+        }
+    }
+    private func pickEngine(mode: Mode, text: String) -> String {
+        let score = complexity(mode: mode, text: text)
+        if mode == .offline || routerRaw == "privacy" {
+            if localReady { routerReason = "приватность/офлайн → локальная модель, сеть не используется"; return "local" }
+            if OnDeviceAI.isAvailable { routerReason = "приватность → Apple на устройстве"; return "apple" }
+            routerReason = "приватность, но локальной модели нет → помощник"
             return "helper"
         }
         switch engineRaw {
@@ -487,9 +530,21 @@ final class Store: ObservableObject {
         case "apple": return OnDeviceAI.isAvailable ? "apple" : (localReady ? "local" : "helper")
         case "local": return localReady ? "local" : "helper"
         case "helper": return "helper"
-        default: // auto: облако с ключом → локальная GGUF → Apple → помощник
-            if !apiKey.isEmpty && online { return "cloud" }
+        default:
+            if routerRaw == "quality" && score >= 4 && !apiKey.isEmpty && online {
+                routerReason = "роутер: сложная задача (\(score)) + качество → облако"
+                return "cloud"
+            }
+            if routerRaw == "speed" && localReady {
+                routerReason = "роутер: скорость → локальная модель без сети"
+                return "local"
+            }
+            if !apiKey.isEmpty && online && score >= 3 {
+                routerReason = "роутер: сложность \(score) → облако сильнее локальной"
+                return "cloud"
+            }
             if localReady { return "local" }
+            if !apiKey.isEmpty && online { routerReason = "локальной модели нет → облако"; return "cloud" }
             if OnDeviceAI.isAvailable { return "apple" }
             return "helper"
         }
