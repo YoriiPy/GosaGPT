@@ -315,7 +315,16 @@ final class Store: ObservableObject {
 
     private func run(text: String, attach: String, mode: Mode, convID: UUID, placeholderID: UUID) async {
         let started = Date()
-        presence = .understanding; presenceDetail = "Режим: \(mode.title)"
+        // Иерархия: мини-анализатор → роутер → основная модель → verifier
+        let downloaded = LocalCatalog.models.filter { LocalCatalog.isDownloaded($0) }
+        let analysis = RequestAnalyzer.analyze(text: text, mode: mode, hasAttach: !attach.isEmpty,
+            downloaded: downloaded, cloudReady: !apiKey.isEmpty && online,
+            appleReady: OnDeviceAI.isAvailable, router: routerRaw)
+        routerReason = analysis.summary
+        #if canImport(ActivityKit)
+        LiveActivityManager.start(status: "GosaGPT думает", detail: analysis.summary)
+        #endif
+        presence = .understanding; presenceDetail = analysis.summary
         setStep(0, "выполняется")
         let low = text.lowercased()
         if memoryEnabled, low.hasPrefix("запомни") {
@@ -378,7 +387,7 @@ final class Store: ObservableObject {
             presenceDetail = "\(model) · облако · текст уйдёт провайдеру"
             modelName = model; location = "cloud"
             do {
-                answer = try await callAPIStreaming(system: system, history: history, user: userPrompt, mode: mode) { partial in
+                answer = try await callAPIStreaming(system: system, history: history, user: userPrompt, mode: mode, temp: analysis.temperature) { partial in
                     Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) }
                 }
             } catch {
@@ -406,7 +415,7 @@ final class Store: ObservableObject {
                 let r = try await LlamaEngine.shared.generate(
                     modelURL: LocalCatalog.fileURL(chosenLocal), system: system,
                     history: history, user: userPrompt,
-                    temperature: mode == .fast ? 0.2 : temperature, maxTokens: maxTokens, context: chosenLocal.context
+                    temperature: analysis.temperature, maxTokens: min(maxTokens, analysis.tokenBudget), context: chosenLocal.context
                 ) { partial in
                     Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) }
                 }
@@ -425,6 +434,30 @@ final class Store: ObservableObject {
             answer = LocalAssistant.reply(text: text, attach: attach, mode: mode, sources: sources)
         }
         if Task.isCancelled { finishCancelled(convID: convID, placeholderID: placeholderID); return }
+        // Каскад: слабая малая модель → большая/облако, только если анализатор сказал надо
+        if location == "local-llm", RequestAnalyzer.isWeak(answer, complexity: analysis.complexity),
+           analysis.complexity >= 4 {
+            if !apiKey.isEmpty && online && routerRaw != "privacy" && mode != .offline {
+                presence = .callingModel; presenceDetail = "Каскад: ответ малой модели слабый → облако"
+                if let better = try? await callAPIStreaming(system: system, history: history, user: userPrompt, mode: mode, temp: analysis.temperature, onPartial: { partial in
+                    Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) }
+                }), !better.isEmpty {
+                    answer = better; location = "cloud"; modelName = model + " (каскад)"
+                    tools.append("cascade→cloud")
+                }
+            } else if let big = downloaded.max(by: { $0.ramMB < $1.ramMB }), big.id != chosenLocal.id {
+                presence = .loadingModel; presenceDetail = "Каскад: слабая модель → \(big.name)"
+                if let r = try? await LlamaEngine.shared.generate(modelURL: LocalCatalog.fileURL(big),
+                    system: system, history: history, user: userPrompt,
+                    temperature: analysis.temperature, maxTokens: min(maxTokens, analysis.tokenBudget),
+                    context: big.context, onPartial: { partial in
+                        Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) }
+                    }), !r.text.isEmpty {
+                    answer = r.text; modelName = big.name + " (каскад)"; tokPerSec = r.tokensPerSec
+                    tools.append("cascade→big-local")
+                }
+            }
+        }
         setStep(3, errorText.isEmpty ? "завершён" : "ошибка", modelName)
 
         // Verifier
@@ -439,12 +472,20 @@ final class Store: ObservableObject {
         if mode.needsWeb && sources.isEmpty {
             unknown = "веб-поиск не дал источников — актуальность не подтверждена"
         }
+        let vWarnings = Verifier.check(answer: answer, sources: sources, userText: text, attach: attach)
+        if !vWarnings.isEmpty {
+            verified += "; verifier: " + vWarnings.joined(separator: "; ")
+            answer += "\n\n⚠️ Проверка: " + vWarnings.joined(separator: "; ") + ". Не принимай это на веру."
+        }
+        if analysis.factual && sources.isEmpty && location != "cloud" {
+            unknown = (unknown.isEmpty ? "" : unknown + "; ") + "фактический вопрос без источников — честно: может устареть"
+        }
         if !errorText.isEmpty { unknown = (unknown.isEmpty ? "" : unknown + "; ") + errorText }
         setStep(4, "завершён", verified)
 
         let passport = AnswerPassport(model: modelName, location: location, mode: mode.rawValue,
             elapsedSec: Date().timeIntervalSince(started), tokensPerSec: tokPerSec,
-            sources: sources, tools: tools + (routerReason.isEmpty ? [] : [routerReason]), verified: verified, unknown: unknown)
+            sources: sources, tools: tools + [analysis.summary], verified: verified, unknown: unknown, analysis: analysis.summary + " | план: " + analysis.plan.joined(separator: " → "))
         if let i = conversations.firstIndex(where: { $0.id == convID }),
            let j = conversations[i].messages.firstIndex(where: { $0.id == placeholderID }) {
             conversations[i].messages[j].text = answer
@@ -464,6 +505,9 @@ final class Store: ObservableObject {
             : location == "local-llm" ? "Ответ \(modelName) офлайн" + (tokPerSec > 0 ? String(format: " · %.1f ток/с", tokPerSec) : "")
             : "Локальный ответ"
         save()
+        #if canImport(ActivityKit)
+        LiveActivityManager.end(status: "Готово")
+        #endif
         if speakAnswers || mode == .voice { speak(answer) }
         // Очередь
         if !queue.isEmpty {
@@ -555,7 +599,7 @@ final class Store: ObservableObject {
             + LocalAssistant.reply(text: text, attach: attach, mode: mode, sources: [])
     }
 
-    private func callAPIStreaming(system: String, history: [(String, String)], user: String, mode: Mode,
+    private func callAPIStreaming(system: String, history: [(String, String)], user: String, mode: Mode, temp: Double,
                                   onPartial: @escaping @Sendable (String) -> Void) async throws -> String {
         let base = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         guard let url = URL(string: base + "/chat/completions") else { throw URLError(.badURL) }
@@ -563,7 +607,7 @@ final class Store: ObservableObject {
         for (role, text) in history { msgs.append(["role": role, "content": String(text.prefix(6000))]) }
         msgs.append(["role": "user", "content": String(user.prefix(16000))])
         let body: [String: Any] = ["model": model, "messages": msgs,
-                                   "temperature": mode == .fast ? 0.2 : temperature, "stream": true]
+                                   "temperature": temp, "stream": true]
         var req = URLRequest(url: url)
         req.httpMethod = "POST"; req.timeoutInterval = 120
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

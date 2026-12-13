@@ -122,6 +122,7 @@ struct AnswerPassport: Codable {
     var tools: [String] = []
     var verified: String = ""
     var unknown: String = ""
+    var analysis: String = ""
 }
 
 struct AssistantTaskInfo: Codable, Identifiable {

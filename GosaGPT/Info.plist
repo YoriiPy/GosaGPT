@@ -14,6 +14,7 @@
 	<key>NSMicrophoneUsageDescription</key><string>Голосовой ввод в GosaGPT</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Распознавание речи для голосового ввода</string>
 	<key>NSPhotoLibraryUsageDescription</key><string>Фото для анализа и OCR в GosaGPT</string>
+	<key>NSSupportsLiveActivities</key><true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key><false/>

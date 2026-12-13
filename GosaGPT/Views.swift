@@ -378,6 +378,12 @@ struct PassportView: View {
                             if !p.tools.isEmpty { LabeledContent("Инструменты", value: p.tools.joined(separator: ", ")) }
                             if !p.verified.isEmpty { LabeledContent("Проверка", value: p.verified) }
                             if !p.unknown.isEmpty { LabeledContent("Что неизвестно", value: p.unknown) }
+                            if !p.analysis.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Мини-анализатор").font(.caption.bold())
+                                    Text(p.analysis).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                         }
                         if !p.sources.isEmpty {
                             Section("Источники (\(p.sources.count))") {
@@ -617,6 +623,9 @@ struct SettingsView: View {
                         LabeledContent("Сеть", value: store.online ? "онлайн" : "офлайн")
                         LabeledContent("Локальная модель", value: store.localReady ? store.localModel.name : "не загружена")
                         if !store.routerReason.isEmpty { Text(store.routerReason).font(.caption).foregroundStyle(.secondary) }
+                        ForEach(DeviceTech.summary, id: \.self) { line in
+                            Text(line).font(.caption).foregroundStyle(.secondary)
+                        }
                         Text(OnDeviceAI.statusText).font(.caption).foregroundStyle(.secondary)
                         LabeledContent("Чатов", value: "\(store.conversations.count)")
                         LabeledContent("Фактов памяти", value: "\(store.memory.count)")

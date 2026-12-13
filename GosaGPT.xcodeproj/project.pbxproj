@@ -14,6 +14,9 @@
 		BF0000000000000000000017 /* LocalLLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000017 /* LocalLLM.swift */; };
 		BF0000000000000000000018 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000018 /* llama.xcframework */; };
 		BF0000000000000000000019 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000018 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		BF0000000000000000000020 /* Analyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000020 /* Analyzer.swift */; };
+		BF0000000000000000000021 /* GosaGPTWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000021 /* GosaGPTWidgets.swift */; };
+		BF0000000000000000000022 /* GosaGPTWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000022 /* GosaGPTWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
 		FR0000000000000000000006 /* GosaGPT.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GosaGPT.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -26,13 +29,20 @@
 		FR0000000000000000000016 /* Behavior.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Behavior.swift; sourceTree = "<group>"; };
 		FR0000000000000000000017 /* LocalLLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLLM.swift; sourceTree = "<group>"; };
 		FR0000000000000000000018 /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = llama.xcframework; path = ../Frameworks/llama.xcframework; sourceTree = "<group>"; };
+		FR0000000000000000000020 /* Analyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Analyzer.swift; sourceTree = "<group>"; };
+		FR0000000000000000000021 /* GosaGPTWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GosaGPTWidgets.swift; sourceTree = "<group>"; };
+		FR0000000000000000000022 /* GosaGPTWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GosaGPTWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FR0000000000000000000023 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
 		PH0000000000000000000005 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (BF0000000000000000000018 /* llama.xcframework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
+		PH0000000000000000000007 /* Embed App Extensions */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (BF0000000000000000000022 /* GosaGPTWidgets.appex in Embed App Extensions */,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		PH0000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BF0000000000000000000021 /* GosaGPTWidgets.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		PH0000000000000000000009 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		PH0000000000000000000006 /* Embed Frameworks */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (BF0000000000000000000019 /* llama.xcframework in Embed Frameworks */,); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 /* Begin PBXGroup section */
-		GR0000000000000000000007 = {isa = PBXGroup; children = (GR0000000000000000000008 /* GosaGPT */, GR0000000000000000000009 /* Products */,); sourceTree = "<group>"; };
+		GR0000000000000000000007 = {isa = PBXGroup; children = (GR0000000000000000000008 /* GosaGPT */, GR0000000000000000000010 /* GosaGPTWidgets */, GR0000000000000000000009 /* Products */,); sourceTree = "<group>"; };
 		GR0000000000000000000008 /* GosaGPT */ = {
 			isa = PBXGroup;
 			children = (
@@ -42,6 +52,7 @@
 				FR0000000000000000000014 /* Views.swift */,
 				FR0000000000000000000016 /* Behavior.swift */,
 				FR0000000000000000000017 /* LocalLLM.swift */,
+				FR0000000000000000000020 /* Analyzer.swift */,
 				FR0000000000000000000018 /* llama.xcframework */,
 				FR0000000000000000000019 /* Info.plist */,
 				FR0000000000000000000015 /* Assets.xcassets */,
@@ -49,19 +60,31 @@
 			path = GosaGPT;
 			sourceTree = "<group>";
 		};
-		GR0000000000000000000009 /* Products */ = {isa = PBXGroup; children = (FR0000000000000000000006 /* GosaGPT.app */,); name = Products; sourceTree = "<group>"; };
+		GR0000000000000000000009 /* Products */ = {isa = PBXGroup; children = (FR0000000000000000000006 /* GosaGPT.app */, FR0000000000000000000022 /* GosaGPTWidgets.appex */,); name = Products; sourceTree = "<group>"; };
+		GR0000000000000000000010 /* GosaGPTWidgets */ = {isa = PBXGroup; children = (FR0000000000000000000021 /* GosaGPTWidgets.swift */, FR0000000000000000000023 /* Info.plist */,); path = GosaGPTWidgets; sourceTree = "<group>"; };
 /* End PBXGroup section */
 /* Begin PBXNativeTarget section */
 		TG0000000000000000000002 /* GosaGPT */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = CL000000000000000000000A;
-			buildPhases = (PH0000000000000000000003 /* Sources */, PH0000000000000000000004 /* Resources */, PH0000000000000000000005 /* Frameworks */, PH0000000000000000000006 /* Embed Frameworks */,);
+			buildPhases = (PH0000000000000000000003 /* Sources */, PH0000000000000000000004 /* Resources */, PH0000000000000000000005 /* Frameworks */, PH0000000000000000000006 /* Embed Frameworks */, PH0000000000000000000007 /* Embed App Extensions */,);
 			buildRules = ();
 			dependencies = ();
 			name = GosaGPT;
 			productName = GosaGPT;
 			productReference = FR0000000000000000000006 /* GosaGPT.app */;
 			productType = "com.apple.product-type.application";
+		};
+		TG0000000000000000000003 /* GosaGPTWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CL000000000000000000000B2;
+			buildPhases = (PH0000000000000000000008 /* Sources */, PH0000000000000000000009 /* Frameworks */,);
+			buildRules = ();
+			dependencies = ();
+			name = GosaGPTWidgets;
+			productName = GosaGPTWidgets;
+			productReference = FR0000000000000000000022 /* GosaGPTWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 /* Begin PBXProject section */
@@ -77,7 +100,7 @@
 			productRefGroup = GR0000000000000000000009 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (TG0000000000000000000002 /* GosaGPT */,);
+			targets = (TG0000000000000000000002 /* GosaGPT */, TG0000000000000000000003 /* GosaGPTWidgets */,);
 		};
 /* End PBXProject section */
 /* Begin PBXResourcesBuildPhase section */
@@ -94,6 +117,7 @@
 				BF0000000000000000000014 /* Views.swift in Sources */,
 				BF0000000000000000000016 /* Behavior.swift in Sources */,
 				BF0000000000000000000017 /* LocalLLM.swift in Sources */,
+				BF0000000000000000000020 /* Analyzer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -167,10 +191,13 @@
 			};
 			name = Release;
 		};
+		CF0000000000000000000010 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 2; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = GosaGPTWidgets/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; MARKETING_VERSION = 2.0; PRODUCT_BUNDLE_IDENTIFIER = com.gasan.gosagpt.widgets; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+		CF0000000000000000000011 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 2; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = GosaGPTWidgets/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; MARKETING_VERSION = 2.0; PRODUCT_BUNDLE_IDENTIFIER = com.gasan.gosagpt.widgets; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
 /* End XCBuildConfiguration section */
 /* Begin XCConfigurationList section */
 		CL0000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (CF000000000000000000000B /* Debug */, CF000000000000000000000C /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		CL000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (CF000000000000000000000D /* Debug */, CF000000000000000000000E /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CL000000000000000000000B2 = {isa = XCConfigurationList; buildConfigurations = (CF0000000000000000000010 /* Debug */, CF0000000000000000000011 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = PJ0000000000000000000001 /* Project object */;
