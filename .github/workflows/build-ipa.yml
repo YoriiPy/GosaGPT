@@ -8,7 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode
@@ -16,6 +16,14 @@ jobs:
           LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
           sudo xcode-select -s "$LATEST/Contents/Developer"
           xcodebuild -version
+      - name: Fetch llama.cpp XCFramework (official b6102, checksum pinned)
+        run: |
+          curl -sL -o /tmp/llama.zip https://github.com/ggml-org/llama.cpp/releases/download/b6102/llama-b6102-xcframework.zip
+          echo "257b8ffbdda68b377e1b75cd23055b201b0e9a24e18d5a42f2960456776eab8a  /tmp/llama.zip" | shasum -a 256 -c -
+          mkdir -p Frameworks /tmp/llama-x
+          unzip -q -o /tmp/llama.zip -d /tmp/llama-x
+          cp -R /tmp/llama-x/build-apple/llama.xcframework Frameworks/
+          ls Frameworks/llama.xcframework
       - name: Build unsigned app
         run: |
           set -o pipefail
@@ -23,7 +31,7 @@ jobs:
             -sdk iphoneos -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log || {
-              grep -E "error:" build.log | head -20 | while IFS= read -r line; do
+              grep -E "error:" build.log | head -30 | while IFS= read -r line; do
                 esc=$(printf '%s' "$line" | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-400)
                 echo "::error::$esc"
               done
@@ -33,11 +41,11 @@ jobs:
         run: |
           APP=$(find build -name "GosaGPT.app" -type d | head -1)
           echo "APP=$APP"; test -n "$APP"
+          ls -la "$APP/Frameworks" || true
           mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qry GosaGPT.ipa Payload
           ls -l GosaGPT.ipa
-          unzip -l GosaGPT.ipa | head -30
       - uses: actions/upload-artifact@v4
         with:
           name: GosaGPT-ipa

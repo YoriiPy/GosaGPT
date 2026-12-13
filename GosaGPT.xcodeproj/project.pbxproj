@@ -10,6 +10,10 @@
 		BF0000000000000000000013 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000013 /* Store.swift */; };
 		BF0000000000000000000014 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000014 /* Views.swift */; };
 		BF0000000000000000000015 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000015 /* Assets.xcassets */; };
+		BF0000000000000000000016 /* Behavior.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000016 /* Behavior.swift */; };
+		BF0000000000000000000017 /* LocalLLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000017 /* LocalLLM.swift */; };
+		BF0000000000000000000018 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000018 /* llama.xcframework */; };
+		BF0000000000000000000019 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000018 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
 		FR0000000000000000000006 /* GosaGPT.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GosaGPT.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -19,9 +23,13 @@
 		FR0000000000000000000014 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		FR0000000000000000000019 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		FR0000000000000000000015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		FR0000000000000000000016 /* Behavior.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Behavior.swift; sourceTree = "<group>"; };
+		FR0000000000000000000017 /* LocalLLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLLM.swift; sourceTree = "<group>"; };
+		FR0000000000000000000018 /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = llama.xcframework; path = Frameworks/llama.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
-		PH0000000000000000000005 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		PH0000000000000000000005 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (BF0000000000000000000018 /* llama.xcframework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
+		PH0000000000000000000006 /* Embed Frameworks */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (BF0000000000000000000019 /* llama.xcframework in Embed Frameworks */,); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 /* Begin PBXGroup section */
 		GR0000000000000000000007 = {isa = PBXGroup; children = (GR0000000000000000000008 /* GosaGPT */, GR0000000000000000000009 /* Products */,); sourceTree = "<group>"; };
@@ -32,6 +40,9 @@
 				FR0000000000000000000012 /* Models.swift */,
 				FR0000000000000000000013 /* Store.swift */,
 				FR0000000000000000000014 /* Views.swift */,
+				FR0000000000000000000016 /* Behavior.swift */,
+				FR0000000000000000000017 /* LocalLLM.swift */,
+				FR0000000000000000000018 /* llama.xcframework */,
 				FR0000000000000000000019 /* Info.plist */,
 				FR0000000000000000000015 /* Assets.xcassets */,
 			);
@@ -44,7 +55,7 @@
 		TG0000000000000000000002 /* GosaGPT */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = CL000000000000000000000A;
-			buildPhases = (PH0000000000000000000003 /* Sources */, PH0000000000000000000004 /* Resources */, PH0000000000000000000005 /* Frameworks */,);
+			buildPhases = (PH0000000000000000000003 /* Sources */, PH0000000000000000000004 /* Resources */, PH0000000000000000000005 /* Frameworks */, PH0000000000000000000006 /* Embed Frameworks */,);
 			buildRules = ();
 			dependencies = ();
 			name = GosaGPT;
@@ -81,6 +92,8 @@
 				BF0000000000000000000012 /* Models.swift in Sources */,
 				BF0000000000000000000013 /* Store.swift in Sources */,
 				BF0000000000000000000014 /* Views.swift in Sources */,
+				BF0000000000000000000016 /* Behavior.swift in Sources */,
+				BF0000000000000000000017 /* LocalLLM.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -109,7 +122,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = GosaGPT/Info.plist;
@@ -117,8 +130,9 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.gasan.gosagpt;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -133,7 +147,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = GosaGPT/Info.plist;
@@ -141,8 +155,9 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.gasan.gosagpt;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
