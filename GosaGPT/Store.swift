@@ -359,7 +359,7 @@ final class Store: ObservableObject {
 
         // Выбор движка: честно, с причиной
         presence = .choosingModel; setStep(3, "выполняется")
-        let engine = pickEngine(mode: mode, text: text)
+        let engine = pickEngine(mode: mode, text: text, hasAttach: !attach.isEmpty)
         let chosenLocal = routedLocalModel(mode: mode, text: text)
         let system = BehaviorGuide.systemPrompt(mode: mode, emoji: emojiEnabled, detail: detailRaw)
         // Маленькая локальная модель: короткий жёсткий гайд с примерами вместо длинного
@@ -608,7 +608,7 @@ final class Store: ObservableObject {
             return downloaded.contains { $0.id == localModel.id } ? localModel : (downloaded.max { $0.ramMB < $1.ramMB } ?? localModel)
         }
     }
-    private func pickEngine(mode: Mode, text: String) -> String {
+    private func pickEngine(mode: Mode, text: String, hasAttach: Bool = false) -> String {
         let score = complexity(mode: mode, text: text)
         if mode == .offline || routerRaw == "privacy" {
             if localReady { routerReason = "приватность/офлайн → локальная модель, сеть не используется"; return "local" }
@@ -616,11 +616,20 @@ final class Store: ObservableObject {
             routerReason = "приватность, но локальной модели нет → помощник"
             return "helper"
         }
+        // Вложение никогда не уходит в заглушку, если есть настоящая модель:
+        // скачанная локальная — автоматически, без ручного выбора движка.
+        if hasAttach {
+            if engineRaw == "cloud" && !apiKey.isEmpty && online { return "cloud" }
+            if localReady { routerReason = "вложение → локальная модель автоматически"; return "local" }
+            if !apiKey.isEmpty && online { routerReason = "вложение, локальной модели нет → облако"; return "cloud" }
+            if OnDeviceAI.isAvailable { return "apple" }
+            return "helper"
+        }
         switch engineRaw {
         case "cloud": return apiKey.isEmpty ? (localReady ? "local" : "helper") : "cloud"
         case "apple": return OnDeviceAI.isAvailable ? "apple" : (localReady ? "local" : "helper")
         case "local": return localReady ? "local" : "helper"
-        case "helper": return "helper"
+        case "helper": return localReady ? "local" : "helper"
         default:
             if routerRaw == "quality" && score >= 4 && !apiKey.isEmpty && online {
                 routerReason = "роутер: сложная задача (\(score)) + качество → облако"
@@ -689,22 +698,37 @@ final class Store: ObservableObject {
     func attachImage(_ image: UIImage, name: String) {
         presence = .analyzingPhoto; presenceDetail = "OCR на устройстве (Vision)"
         guard let cg = image.cgImage else { return }
+        let orientation = CGImagePropertyOrientation(image.imageOrientation)
         let request = VNRecognizeTextRequest { [weak self] req, _ in
-            let obs = (req.results as? [VNRecognizedTextObservation]) ?? []
-            let text = obs.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            let obs = ((req.results as? [VNRecognizedTextObservation]) ?? [])
+                .sorted { a, b in
+                    // Сверху вниз, затем слева направо (y в Vision — от низа)
+                    if abs(a.boundingBox.midY - b.boundingBox.midY) > 0.02 {
+                        return a.boundingBox.midY > b.boundingBox.midY
+                    }
+                    return a.boundingBox.minX < b.boundingBox.minX
+                }
+            let lines = obs.compactMap { o -> String? in
+                guard let c = o.topCandidates(1).first, c.confidence >= 0.35 else { return nil }
+                return c.string
+            }
+            let text = OCRClean.clean(lines.joined(separator: "\n"))
             Task { @MainActor in
                 self?.attachmentText = text.isEmpty
-                    ? "[На фото текст OCR не найден. Размер: \(Int(image.size.width))×\(Int(image.size.height)). Описывай только это ограничение, не выдумывай содержимое.]"
+                    ? "[На фото читаемого текста OCR не нашёл. Размер: \(Int(image.size.width))×\(Int(image.size.height)). Честно скажи об этом и попроси фото крупнее/чётче, содержимое не выдумывай.]"
                     : text
                 self?.attachmentName = name
-                self?.presence = .ready; self?.presenceDetail = "Фото прикреплено, OCR готов"
+                self?.presence = .ready
+                self?.presenceDetail = text.isEmpty ? "Фото прикреплено, текста не видно"
+                    : (self?.localReady == true ? "OCR готов → уйдёт в локальную модель" : "OCR готов")
             }
         }
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["ru-RU", "en-US"]
         request.usesLanguageCorrection = true
+        request.minimumTextHeight = 0.012
         DispatchQueue.global(qos: .userInitiated).async {
-            try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([request])
+            try? VNImageRequestHandler(cgImage: cg, orientation: orientation, options: [:]).perform([request])
         }
     }
 
@@ -766,6 +790,33 @@ final class Store: ObservableObject {
     }
 }
 
+
+/// Чистка OCR: статус-бар, время, LTE/батарея, одиночные символы и мусорные строки — вон.
+enum OCRClean {
+    static func clean(_ raw: String) -> String {
+        var out: [String] = []
+        for rawLine in raw.split(separator: "\n") {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            let low = line.lowercased()
+            // Статус-бар и системный мусор скриншотов
+            if line.range(of: #"^\d{1,2}:\d{2}(\s|$)"#, options: .regularExpression) != nil { continue }
+            if ["lte", "5g", "4g", "3g", "wi-fi", "wifi"].contains(low) { continue }
+            if line.range(of: #"^\d{1,3}\s*%$"#, options: .regularExpression) != nil { continue }
+            if low.hasPrefix("©") && line.count < 12 { continue }
+            // Доля букв/цифр: мусорные строки OCR почти без них
+            let alnum = line.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count
+            if alnum == 0 { continue }
+            if Double(alnum) / Double(max(line.count, 1)) < 0.45 { continue }
+            // Одиночные символы и короткие обрывки без гласных
+            if line.count <= 2 { continue }
+            if line.count <= 4 && !line.lowercased().contains(where: { "аеёиоуыэюяaeiouy".contains($0) }) { continue }
+            out.append(line)
+        }
+        return out.joined(separator: "\n")
+    }
+}
+
 /// Честный локальный помощник: детерминированные правила, НЕ языковая модель.
 enum LocalAssistant {
     static func reply(text: String, attach: String, mode: Mode, sources: [SourceRef]) -> String {
@@ -779,8 +830,12 @@ enum LocalAssistant {
             return out
         }
         if !attach.isEmpty {
-            let lines = attach.split(separator: "\n").count
-            return "📄 Вложение прочитано локально (\(attach.count) символов, \(lines) строк).\n\nНачало:\n\(String(attach.prefix(1200)))\n\nДля глубокого анализа нужна модель: облако по ключу, Apple на устройстве или локальная GGUF в Настройках. Локальный помощник не LLM и смысл документа не выдумывает."
+            let cleaned = OCRClean.clean(attach)
+            if cleaned.isEmpty || cleaned.hasPrefix("[На фото") || cleaned.hasPrefix("[PDF без") || cleaned.hasPrefix("[Файл не") {
+                return "📎 Вложение получил, но читаемого текста в нём не нашёл.\n\nПришли фото крупнее и чётче (без статус-бара и мелких подписей) — или скачай локальную модель кнопкой под чатом, тогда вложение будет анализироваться автоматически."
+            }
+            let preview = String(cleaned.prefix(600))
+            return "📎 Вложение прочитано (\(cleaned.count) символов).\n\n\(preview)\(cleaned.count > 600 ? "…" : "")\n\n⚠️ Сейчас нет ни одной модели, поэтому смысл не анализирую и не выдумываю. Нажми кнопку «Скачать модель» под чатом — после загрузки вложения сами уйдут в локальную модель и будут разбираться по-настоящему, офлайн."
         }
         if let calc = Calculator.evaluate(text) { return "🧮 \(calc)" }
         if let conv = Converter.evaluate(text) { return "🔄 \(conv)" }

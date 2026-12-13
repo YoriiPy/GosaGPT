@@ -127,6 +127,7 @@ struct ChatView: View {
     @State private var editFor: ChatMessage?
     @State private var editText = ""
     @FocusState private var inputFocused: Bool
+    @StateObject private var modelDownloader = ModelDownloader()
 
     var body: some View {
         NavigationStack {
@@ -139,7 +140,7 @@ struct ChatView: View {
                     if !store.attachmentName.isEmpty {
                         HStack {
                             Image(systemName: "paperclip")
-                            Text(store.attachmentName).lineLimit(1)
+                            Text(store.attachmentName + (store.localReady ? " → локальная модель" : " → нужна модель ниже")).lineLimit(1)
                             Spacer()
                             Button { store.attachmentName = ""; store.attachmentText = "" } label: {
                                 Image(systemName: "xmark.circle.fill")
@@ -149,6 +150,7 @@ struct ChatView: View {
                         .glassCapsule(selected: false)
                         .padding(.horizontal)
                     }
+                    modelDownloadBanner
                     inputBar
                 }
             }
@@ -190,6 +192,57 @@ struct ChatView: View {
                        let img = UIImage(data: data) {
                         store.attachImage(img, name: "Фото")
                     }
+                }
+            }
+        }
+    }
+
+    /// Нет ни одной модели — кнопка скачать прямо в чате, без похода в настройки.
+    @ViewBuilder private var modelDownloadBanner: some View {
+        let noModel = !store.localReady && store.apiKey.isEmpty && !OnDeviceAI.isAvailable
+        if noModel || modelDownloader.downloadingID != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                if modelDownloader.downloadingID != nil {
+                    HStack {
+                        ProgressView(value: modelDownloader.progress)
+                        Text("\(Int(modelDownloader.progress * 100))%").font(.caption.monospacedDigit())
+                        Button("Отмена", role: .destructive) { modelDownloader.cancel() }.font(.caption)
+                    }
+                    Text(modelDownloader.status).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("🧠 Нет модели — вложения и умные ответы не заработают. Скачай локальную, дальше всё офлайн и автоматически.")
+                        .font(.caption)
+                    HStack(spacing: 8) {
+                        Button {
+                            let m = LocalCatalog.models.first { $0.id == "qwen3-4b" } ?? LocalCatalog.models[0]
+                            store.localModelID = m.id; store.engineRaw = "auto"
+                            modelDownloader.download(m)
+                        } label: {
+                            Label("Скачать Qwen3-4B · 2,5 ГБ · ~3 ГБ RAM", systemImage: "arrow.down.circle.fill")
+                                .font(.subheadline.bold())
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button {
+                            let m = LocalCatalog.models.first { $0.id == "qwen15" } ?? LocalCatalog.models[0]
+                            store.localModelID = m.id; store.engineRaw = "auto"
+                            modelDownloader.download(m)
+                        } label: {
+                            Text("Лёгкая 1,1 ГБ").font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    if !modelDownloader.status.isEmpty {
+                        Text(modelDownloader.status).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(10)
+            .glassCard(corner: 16)
+            .padding(.horizontal)
+            .onChange(of: modelDownloader.downloadingID) { _, id in
+                if id == nil && store.localReady {
+                    store.presenceDetail = "✅ Модель готова: вложения теперь сами уходят в локальную модель"
+                    store.objectWillChange.send()
                 }
             }
         }
