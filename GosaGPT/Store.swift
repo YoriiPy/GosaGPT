@@ -698,7 +698,18 @@ final class Store: ObservableObject {
     func attachImage(_ image: UIImage, name: String) {
         presence = .analyzingPhoto; presenceDetail = "OCR на устройстве (Vision)"
         guard let cg = image.cgImage else { return }
-        let orientation = CGImagePropertyOrientation(image.imageOrientation)
+        let orientation: CGImagePropertyOrientation
+        switch image.imageOrientation {
+        case .up: orientation = .up
+        case .down: orientation = .down
+        case .left: orientation = .left
+        case .right: orientation = .right
+        case .upMirrored: orientation = .upMirrored
+        case .downMirrored: orientation = .downMirrored
+        case .leftMirrored: orientation = .leftMirrored
+        case .rightMirrored: orientation = .rightMirrored
+        @unknown default: orientation = .up
+        }
         let request = VNRecognizeTextRequest { [weak self] req, _ in
             let obs = ((req.results as? [VNRecognizedTextObservation]) ?? [])
                 .sorted { a, b in
