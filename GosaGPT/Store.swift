@@ -321,6 +321,9 @@ final class Store: ObservableObject {
             downloaded: downloaded, cloudReady: !apiKey.isEmpty && online,
             appleReady: OnDeviceAI.isAvailable, router: routerRaw)
         routerReason = analysis.summary
+        // 🧠 LinovaBrain (из LinovaVM): подсказка по опыту Q-обучения
+        let brainHint = LinovaBrain.hint(complexity: analysis.complexity, hasAttach: !attach.isEmpty, online: online)
+        if let brainHint { routerReason += " · " + brainHint.note }
         #if canImport(ActivityKit)
         LiveActivityManager.start(status: "GosaGPT думает", detail: analysis.summary)
         #endif
@@ -530,6 +533,15 @@ final class Store: ObservableObject {
         if !errorText.isEmpty { unknown = (unknown.isEmpty ? "" : unknown + "; ") + errorText }
         setStep(4, "завершён", verified)
 
+        // 🧠 LinovaBrain: запись исхода — Q-обновление, EMA, диагностика ошибки
+        LinovaBrain.record(complexity: analysis.complexity, hasAttach: !attach.isEmpty, online: online,
+            engine: location, success: errorText.isEmpty && !answer.isEmpty,
+            weak: RequestAnalyzer.isWeak(answer, complexity: analysis.complexity),
+            tokPerSec: tokPerSec, error: errorText)
+        if let diag = LinovaBrain.diagnose(errorText) {
+            tools.append("linova-brain: \(diag.cls) ранг \(diag.rank) — \(diag.line)")
+        }
+        tools.append(LinovaBrain.summary)
         let passport = AnswerPassport(model: modelName, location: location, mode: mode.rawValue,
             elapsedSec: Date().timeIntervalSince(started), tokensPerSec: tokPerSec,
             sources: sources, tools: tools + [analysis.summary], verified: verified, unknown: unknown, analysis: analysis.summary + " | план: " + analysis.plan.joined(separator: " → "))
