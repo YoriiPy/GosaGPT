@@ -368,6 +368,10 @@ final class Store: ObservableObject {
             userPrompt += "\n\nИсточники реального поиска (опирайся только на них для актуальных фактов, ссылайся по номерам):\n"
                 + sources.enumerated().map { "[\($0.offset + 1)] \($0.element.title) — \($0.element.url)\n\($0.element.snippet)" }.joined(separator: "\n")
         }
+        if analysis.complexity >= 7 {
+            userPrompt += "\n\nСложная задача — работай в несколько проходов внутри ответа: 1) план и декомпозиция на подзадачи; 2) решение каждой; 3) самокритика: слабые места, альтернативная гипотеза, что может быть неверно; 4) синтез: итоговый вывод с учётом критики. Источники и инструменты используй только реальные из контекста выше."
+            tools.append("multi-pass: план→декомпозиция→самокритика→синтез")
+        }
         if !relevant.isEmpty {
             userPrompt += "\n\nИзвестные факты о пользователе (память): " + relevant.map(\.text).joined(separator: "; ")
         }
@@ -455,6 +459,26 @@ final class Store: ObservableObject {
                     }), !r.text.isEmpty {
                     answer = r.text; modelName = big.name + " (каскад)"; tokPerSec = r.tokensPerSec
                     tools.append("cascade→big-local")
+                }
+            }
+        }
+        // Второй проход для сложных: самокритика + синтез той же/облачной моделью
+        if analysis.complexity >= 7, !answer.isEmpty, location == "cloud" || location == "local-llm" {
+            presence = .verifying; presenceDetail = "Второй проход: самокритика и синтез"
+            let critiquePrompt = "Исходный запрос: \(text)\n\nЧерновик ответа:\n\(String(answer.prefix(6000)))\n\nСделай самокритику черновика (ошибки, пробелы, выдуманное) и дай финальный синтезированный ответ лучше черновика. Не придумывай источники."
+            if location == "cloud" || (!apiKey.isEmpty && online && routerRaw != "privacy") {
+                if let better = try? await callAPIStreaming(system: system, history: [], user: critiquePrompt, mode: mode, temp: 0.2, onPartial: { partial in
+                    Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) }
+                }), better.count > 100 {
+                    answer = better; tools.append("pass2: самокритика+синтез (облако)")
+                }
+            } else if let big = downloaded.max(by: { $0.ramMB < $1.ramMB }) {
+                if let r = try? await LlamaEngine.shared.generate(modelURL: LocalCatalog.fileURL(big),
+                    system: system, history: [], user: critiquePrompt, temperature: 0.2,
+                    maxTokens: min(maxTokens, analysis.tokenBudget), context: big.context,
+                    onPartial: { partial in Task { @MainActor in self.updatePlaceholder(convID: convID, id: placeholderID, text: partial) } }),
+                   r.text.count > 100 {
+                    answer = r.text; tools.append("pass2: самокритика+синтез (локально)")
                 }
             }
         }
