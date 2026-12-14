@@ -56,7 +56,7 @@ enum LocalCatalog {
         var vals: [Int64] = []
         if let v = try? base.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey, .volumeTotalCapacityKey]) {
             if let x = v.volumeAvailableCapacityForImportantUsage { vals.append(x) }
-            if let x = v.volumeAvailableCapacity { vals.append(x) }
+            if let x = v.volumeAvailableCapacity { vals.append(Int64(x)) }
         }
         if let x = (try? FileManager.default.attributesOfFileSystem(forPath: base.path))?[.systemFreeSize] as? Int64 { vals.append(x) }
         return vals.max() ?? 0

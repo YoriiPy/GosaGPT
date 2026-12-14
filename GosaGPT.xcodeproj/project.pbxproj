@@ -15,7 +15,7 @@
 		BF0000000000000000000018 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000018 /* llama.xcframework */; };
 		BF0000000000000000000019 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000018 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		BF0000000000000000000020 /* Analyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000020 /* Analyzer.swift */; };
-		BF0000000000000000000021 /* LinovaBrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000021 /* LinovaBrain.swift */; };
+		BF0000000000000000000024 /* LinovaBrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000024 /* LinovaBrain.swift */; };
 		BF0000000000000000000021 /* GosaGPTWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000021 /* GosaGPTWidgets.swift */; };
 		BF0000000000000000000022 /* GosaGPTWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000022 /* GosaGPTWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -31,7 +31,7 @@
 		FR0000000000000000000017 /* LocalLLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLLM.swift; sourceTree = "<group>"; };
 		FR0000000000000000000018 /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = llama.xcframework; path = ../Frameworks/llama.xcframework; sourceTree = "<group>"; };
 		FR0000000000000000000020 /* Analyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Analyzer.swift; sourceTree = "<group>"; };
-		FR0000000000000000000021 /* LinovaBrain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinovaBrain.swift; sourceTree = "<group>"; };
+		FR0000000000000000000024 /* LinovaBrain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinovaBrain.swift; sourceTree = "<group>"; };
 		FR0000000000000000000021 /* GosaGPTWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GosaGPTWidgets.swift; sourceTree = "<group>"; };
 		FR0000000000000000000022 /* GosaGPTWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GosaGPTWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FR0000000000000000000023 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -55,7 +55,7 @@
 				FR0000000000000000000016 /* Behavior.swift */,
 				FR0000000000000000000017 /* LocalLLM.swift */,
 				FR0000000000000000000020 /* Analyzer.swift */,
-				FR0000000000000000000021 /* LinovaBrain.swift */,
+				FR0000000000000000000024 /* LinovaBrain.swift */,
 				FR0000000000000000000018 /* llama.xcframework */,
 				FR0000000000000000000019 /* Info.plist */,
 				FR0000000000000000000015 /* Assets.xcassets */,
@@ -121,7 +121,7 @@
 				BF0000000000000000000016 /* Behavior.swift in Sources */,
 				BF0000000000000000000017 /* LocalLLM.swift in Sources */,
 				BF0000000000000000000020 /* Analyzer.swift in Sources */,
-				BF0000000000000000000021 /* LinovaBrain.swift in Sources */,
+				BF0000000000000000000024 /* LinovaBrain.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
